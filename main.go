@@ -645,6 +645,14 @@ func main() {
 	router.Use(ipaccess.AccessTrackerMiddleware(ipTracker))
 	log.Println("✅ IP access tracker middleware registered (captures all routes)")
 
+	// ── Unknown route handling ────────────────────────────────────────────
+	// Respond 401 (not 404) for unmatched paths so unauthenticated clients
+	// cannot enumerate which endpoints exist. The body is intentionally
+	// generic and identical for every unknown path.
+	router.NoRoute(func(c *gin.Context) {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+	})
+
 	// ── Frontend (merged from separate frontend service) ─────────────────
 	frontendHandler := frontend.NewHandler("")
 	frontend.RegisterRoutes(router, frontendHandler)
