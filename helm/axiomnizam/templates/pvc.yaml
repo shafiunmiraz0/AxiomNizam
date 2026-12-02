@@ -73,3 +73,22 @@ spec:
     requests:
       storage: {{ .Values.persistence.queryLogs.size }}
 {{- end }}
+{{- if .Values.persistence.auditLogs.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "axiomnizam.fullname" . }}-audit-logs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "axiomnizam.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - {{ .Values.persistence.auditLogs.accessMode }}
+  {{- if .Values.persistence.auditLogs.storageClass }}
+  storageClassName: {{ .Values.persistence.auditLogs.storageClass }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.auditLogs.size }}
+{{- end }}

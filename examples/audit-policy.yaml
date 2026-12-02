@@ -1,0 +1,46 @@
+# Kubernetes-style audit policy for AxiomNizam's system audit logger.
+#
+# Enable it with:
+#   SYSTEM_AUDIT_POLICY_FILE=/etc/axiomnizam/audit-policy.yaml
+#
+# Levels: None | Metadata | Request | RequestResponse
+# Rules are evaluated in order; the first matching rule wins.
+apiVersion: audit.k8s.io/v1
+kind: Policy
+rules:
+  # Never audit health probes or Prometheus scrapes.
+  - level: None
+    nonResourceURLs:
+      - /health*
+      - /status*
+      - /metrics
+
+  # Authentication, identity, and secret-bearing endpoints: record request
+  # bodies (sensitive fields are redacted automatically) but not responses.
+  - level: Request
+    nonResourceURLs:
+      - /auth/*
+      - /api/v1/iam/*
+      - /api/v1/mfa/*
+      - /api/v1/audit/*
+      - /api/v1/encryption/*
+      - /api/v1/gatekeeper/*
+      - /api/v1/secrets/*
+    omitStages:
+      - RequestReceived
+
+  # Mutating resource operations: record metadata only.
+  - level: Metadata
+    verbs:
+      - create
+      - update
+      - patch
+      - delete
+      - deletecollection
+    omitStages:
+      - RequestReceived
+
+  # Everything else: metadata only.
+  - level: Metadata
+    omitStages:
+      - RequestReceived

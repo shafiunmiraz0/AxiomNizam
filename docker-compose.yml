@@ -1,54 +1,74 @@
-# docker-compose.yml — Single Service (API + Frontend merged) + PostgreSQL
-#
 services:
   axiomnizam:
     build: .
     container_name: axiomnizam
+    restart: unless-stopped
+
     ports:
       - "8000:8000"
+
     env_file:
       - .env
+
+    environment:
+      # Kubernetes-style system audit logs are written as date-wise .log
+      # files under the mounted audit volume.
+      SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
+
     depends_on:
       postgres:
         condition: service_healthy
+
     volumes:
       - query_logs:/data/query_logs
+      - audit-logs:/data/audit_logs
       - storage-data:/data/storage
       - raft-data:/data/raft
       - certs-data:/data/certs
+
     networks:
       - axiomnizam-net
       - data-net
 
+    init: true
+
   postgres:
-    image: postgres:latest
+    image: postgres:18
     container_name: postgres
-    ports:
-      - "5432:5432"
+    restart: unless-stopped
+
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-axiomnizam}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
       POSTGRES_DB: ${POSTGRES_DATABASE:-app_db}
+
     volumes:
       - postgres-data:/var/lib/postgresql
+
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-axiomnizam}"]
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 10s
+
     networks:
       - data-net
 
 networks:
   axiomnizam-net:
     driver: bridge
+
   data-net:
     driver: bridge
-    internal: false
+    internal: true
 
 volumes:
   postgres-data:
   query_logs:
+  audit-logs:
   storage-data:
   raft-data:
   certs-data:

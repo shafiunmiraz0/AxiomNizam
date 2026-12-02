@@ -56,6 +56,11 @@ persistence:
     storageClass: ""
     accessMode: ReadWriteOnce
     size: 2Gi
+  auditLogs:
+    enabled: true
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    size: 5Gi
 
 # -- PostgreSQL (bundled)
 postgresql:
@@ -85,6 +90,19 @@ config:
   securityGuardrailsMode: enforce
   storageBackend: raft
   trustedProxies: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+
+# -- Kubernetes-style system audit logging (audit.k8s.io/v1 JSONL files)
+audit:
+  enabled: true
+  level: Metadata
+  maxAgeDays: 30
+  maxBackups: 10
+  maxSizeMB: 100
+  maxBodyBytes: 65536
+  skipPaths: "/health,/status,/metrics,/health/reconcilers,/distributed"
+  # Optional Kubernetes-style audit policy file. When set it replaces the
+  # built-in policy. Mount the file into the pod and point this at the path.
+  # policyFile: /etc/axiomnizam/audit-policy.yaml
 
 # -- TLS
 tls:

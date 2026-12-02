@@ -31,11 +31,13 @@ services:
       AXIOMNIZAM_RAFT_BIND_ADDR: 0.0.0.0:9700
       AXIOMNIZAM_RAFT_ADVERTISE_ADDR: axiomnizam-1:9700
       AXIOMNIZAM_RAFT_BOOTSTRAP: "true"
+      SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - query_logs:/data/query_logs
+      - audit-logs-1:/data/audit_logs
       - storage-data:/data/storage
       - raft-data-1:/data/raft
       - certs-data:/data/certs
@@ -56,11 +58,13 @@ services:
       AXIOMNIZAM_RAFT_BIND_ADDR: 0.0.0.0:9700
       AXIOMNIZAM_RAFT_ADVERTISE_ADDR: axiomnizam-2:9700
       AXIOMNIZAM_RAFT_BOOTSTRAP: "false"
+      SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - query_logs:/data/query_logs
+      - audit-logs-2:/data/audit_logs
       - storage-data:/data/storage
       - raft-data-2:/data/raft
       - certs-data:/data/certs
@@ -81,11 +85,13 @@ services:
       AXIOMNIZAM_RAFT_BIND_ADDR: 0.0.0.0:9700
       AXIOMNIZAM_RAFT_ADVERTISE_ADDR: axiomnizam-3:9700
       AXIOMNIZAM_RAFT_BOOTSTRAP: "false"
+      SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - query_logs:/data/query_logs
+      - audit-logs-3:/data/audit_logs
       - storage-data:/data/storage
       - raft-data-3:/data/raft
       - certs-data:/data/certs
@@ -125,6 +131,9 @@ networks:
 volumes:
   postgres-data:
   query_logs:
+  audit-logs-1:
+  audit-logs-2:
+  audit-logs-3:
   storage-data:
   raft-data-1:
   raft-data-2:

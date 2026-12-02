@@ -81,6 +81,7 @@ import (
 	securitypkg "axiomnizam.bitbd.net/axiomnizam/internal/security"
 	"axiomnizam.bitbd.net/axiomnizam/internal/storage"
 	"axiomnizam.bitbd.net/axiomnizam/internal/streaming"
+	"axiomnizam.bitbd.net/axiomnizam/internal/systemaudit"
 	"axiomnizam.bitbd.net/axiomnizam/internal/tenant"
 	axmtls "axiomnizam.bitbd.net/axiomnizam/internal/tls"
 	"axiomnizam.bitbd.net/axiomnizam/internal/tracing"
@@ -496,6 +497,18 @@ func main() {
 	}
 	logging.Init(logEnv)
 
+	// ── System audit logging (Kubernetes-style) ───────────────────────────
+	// Emits audit.k8s.io/v1 events as JSON lines to date-wise .log files
+	// under SYSTEM_AUDIT_LOG_DIR (a mounted volume in Docker/Kubernetes).
+	sysAuditLogger, sysAuditErr := systemaudit.LoadFromEnv()
+	if sysAuditErr != nil {
+		log.Printf("⚠️  System audit logging disabled: %v", sysAuditErr)
+	}
+	if sysAuditLogger != nil {
+		defer func() { _ = sysAuditLogger.Close() }()
+		log.Printf("✅ System audit logging enabled (dir=%s level=%s)", sysAuditLogger.Dir(), sysAuditLogger.Config().Level)
+	}
+
 	// Create Gin router
 	router := gin.New()
 	router.Use(gin.Recovery())
@@ -613,6 +626,13 @@ func main() {
 
 	// Observability middleware — request ID, trace context, structured access logs
 	router.Use(observability.RequestIDMiddleware())
+
+	// System audit middleware — Kubernetes-style audit events for every request.
+	if sysAuditLogger != nil {
+		router.Use(sysAuditLogger.Middleware())
+		log.Println("✅ System audit middleware registered (audit.k8s.io/v1)")
+	}
+
 	router.Use(observability.AccessLogMiddleware())
 
 	// Security headers + request body size limits + CSRF
@@ -2797,6 +2817,14 @@ func main() {
 		auditAPI.GET("/logs", auditHandler.QueryLogs)
 		auditAPI.GET("/report", auditHandler.GetReport)
 		auditAPI.DELETE("/logs", authzMiddleware, auditHandler.DeleteOldLogs)
+
+		// System audit log inspection (Kubernetes-style JSONL files).
+		if sysAuditLogger != nil {
+			sysAuditHandler := systemaudit.NewHandler(sysAuditLogger)
+			auditAPI.GET("/system/status", authzMiddleware, sysAuditHandler.GetStatus)
+			auditAPI.GET("/system/files", authzMiddleware, sysAuditHandler.ListFiles)
+			auditAPI.GET("/system/events", authzMiddleware, sysAuditHandler.ListEvents)
+		}
 	}
 	log.Println("✅ Audit routes registered")
 

@@ -42,6 +42,19 @@ data:
   AXIOMNIZAM_RAFT_DATA_DIR: /data/raft
   STORAGE_DATA_DIR: /data/storage
 
+  # Kubernetes-style system audit logging
+  SYSTEM_AUDIT_ENABLED: {{ .Values.audit.enabled | quote }}
+  SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
+  SYSTEM_AUDIT_LEVEL: {{ .Values.audit.level | quote }}
+  SYSTEM_AUDIT_MAX_AGE_DAYS: {{ .Values.audit.maxAgeDays | quote }}
+  SYSTEM_AUDIT_MAX_BACKUPS: {{ .Values.audit.maxBackups | quote }}
+  SYSTEM_AUDIT_MAX_SIZE_MB: {{ .Values.audit.maxSizeMB | quote }}
+  SYSTEM_AUDIT_MAX_BODY_BYTES: {{ .Values.audit.maxBodyBytes | quote }}
+  SYSTEM_AUDIT_SKIP_PATHS: {{ .Values.audit.skipPaths | quote }}
+  {{- if .Values.audit.policyFile }}
+  SYSTEM_AUDIT_POLICY_FILE: {{ .Values.audit.policyFile | quote }}
+  {{- end }}
+
   # Antivirus
   ANTIVIRUS_ENABLED: {{ .Values.antivirus.enabled | quote }}
   ANTIVIRUS_WORKERS: {{ .Values.antivirus.workers | quote }}

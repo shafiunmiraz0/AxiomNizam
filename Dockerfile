@@ -80,7 +80,7 @@ RUN chown -R axiomnizam:axiomnizam /app \
     && chmod +x /app/axiomnizam /usr/local/bin/axiomnizamctl
 
 # Create data directories with proper permissions
-RUN mkdir -p /data/certs /data/storage /data/raft /data/query_logs \
+RUN mkdir -p /data/certs /data/storage /data/raft /data/query_logs /data/audit_logs \
     && chown -R axiomnizam:axiomnizam /data
 
 # Switch to non-root user

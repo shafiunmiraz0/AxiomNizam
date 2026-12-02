@@ -27,19 +27,19 @@ AxiomNizam is a self-hosted data control plane built in Go. It provides IAM, obj
 - **ETL/CDC Pipelines** — Declarative pipeline orchestration with K8s-style reconcilers
 - **Gatekeeper 2FA** — TOTP enrollment, challenge/verify flow, trusted devices, backup codes, adaptive risk scoring
 - **Embedded Raft** — Single-binary deployment with HashiCorp Raft consensus, no external etcd required
-- **116 Internal Modules** — Catalog, quality, schema registry, governance, federation, feature store, ML pipelines, and more
+- **118 Internal Modules** — Catalog, quality, schema registry, governance, federation, feature store, ML pipelines, and more
 
 ## Codebase
 
 | Metric | Count |
 |--------|-------|
-| Total code files | 1,159 |
-| Total code lines | 307,541 |
-| Go files | 1,073 |
-| Go lines | 252,936 |
-| Internal modules | 116 |
-| Internal Go files | 1,022 |
-| Internal Go lines | 238,100 |
+| Total code files | 1,177 |
+| Total code lines | 314,455 |
+| Go files | 1,092 |
+| Go lines | 257,233 |
+| Internal modules | 118 |
+| Internal Go files | 1,041 |
+| Internal Go lines | 242,335 |
 
 ## Quick Start
 
@@ -131,6 +131,57 @@ Core environment variables (see [docs/HELM_VALUES_REFERENCE.md](docs/HELM_VALUES
 
 All config is via environment variables or `.env` file. See `.env.example` for the full list.
 
+### System Audit Logging (Kubernetes-style)
+
+`internal/systemaudit` records every request as an `audit.k8s.io/v1` `Event`
+and writes newline-delimited JSON to date-wise files (dates are UTC):
+
+```
+/data/audit_logs/
+├── audit-2026-12-02.log
+├── audit-2026-12-02.1.log      # same-day size rotation
+└── audit-2026-12-01.log
+```
+
+Docker Compose mounts this directory as the `audit-logs` volume; the Helm
+chart provisions an `audit-logs` PVC. Key environment variables:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SYSTEM_AUDIT_ENABLED` | `true` | Enable request auditing |
+| `SYSTEM_AUDIT_LOG_DIR` | `./data/audit_logs` | Date-wise `.log` output directory |
+| `SYSTEM_AUDIT_LEVEL` | `Metadata` | `None`, `Metadata`, `Request`, or `RequestResponse` |
+| `SYSTEM_AUDIT_POLICY_FILE` | — | Optional Kubernetes-style audit policy |
+| `SYSTEM_AUDIT_MAX_AGE_DAYS` | `30` | Delete files older than this |
+| `SYSTEM_AUDIT_MAX_BACKUPS` | `10` | Keep at most this many files |
+| `SYSTEM_AUDIT_MAX_SIZE_MB` | `100` | Rotate within a day at this size |
+
+Inspect logs through the authenticated API:
+
+- `GET /api/v1/audit/system/status`
+- `GET /api/v1/audit/system/files`
+- `GET /api/v1/audit/system/events?date=YYYY-MM-DD&limit=100`
+
+A custom policy uses the same shape as the Kubernetes audit policy:
+
+```yaml
+apiVersion: audit.k8s.io/v1
+kind: Policy
+rules:
+  - level: Request
+    nonResourceURLs:
+      - /auth/*
+    omitStages:
+      - RequestReceived
+  - level: Metadata
+    omitStages:
+      - RequestReceived
+```
+
+Request and response bodies are captured only at `Request` /
+`RequestResponse` levels and sensitive fields (password, token, secret,
+private key, API key, and similar) are redacted before writing.
+
 ## Project Structure
 
 ```
@@ -152,6 +203,7 @@ All config is via environment variables or `.env` file. See `.env.example` for t
 │   ├── auth/                        # JWT validation
 │   ├── apigateway/                  # Rate limiting, API keys, validation
 │   ├── securitymon/                 # Anomaly detection, threat response
+│   ├── systemaudit/                 # Kubernetes-style audit logs (date-wise .log)
 │   └── ...                          # 111 modules total
 ├── helm/axiomnizam/                 # Helm chart
 ├── docs/                            # Documentation
