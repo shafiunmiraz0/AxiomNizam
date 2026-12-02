@@ -32,6 +32,7 @@ services:
       AXIOMNIZAM_RAFT_ADVERTISE_ADDR: axiomnizam-1:9700
       AXIOMNIZAM_RAFT_BOOTSTRAP: "true"
       SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
+      AXIOMNIZAM_RAFT_DATA_DIR: /data/raft
     depends_on:
       postgres:
         condition: service_healthy
@@ -59,6 +60,7 @@ services:
       AXIOMNIZAM_RAFT_ADVERTISE_ADDR: axiomnizam-2:9700
       AXIOMNIZAM_RAFT_BOOTSTRAP: "false"
       SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
+      AXIOMNIZAM_RAFT_DATA_DIR: /data/raft
     depends_on:
       postgres:
         condition: service_healthy
@@ -86,6 +88,7 @@ services:
       AXIOMNIZAM_RAFT_ADVERTISE_ADDR: axiomnizam-3:9700
       AXIOMNIZAM_RAFT_BOOTSTRAP: "false"
       SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
+      AXIOMNIZAM_RAFT_DATA_DIR: /data/raft
     depends_on:
       postgres:
         condition: service_healthy
