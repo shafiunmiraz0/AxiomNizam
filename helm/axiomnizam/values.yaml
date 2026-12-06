@@ -61,6 +61,11 @@ persistence:
     storageClass: ""
     accessMode: ReadWriteOnce
     size: 5Gi
+  anontScans:
+    enabled: true
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    size: 10Gi
 
 # -- PostgreSQL (bundled)
 postgresql:
@@ -103,6 +108,22 @@ audit:
   # Optional Kubernetes-style audit policy file. When set it replaces the
   # built-in policy. Mount the file into the pod and point this at the path.
   # policyFile: /etc/axiomnizam/audit-policy.yaml
+
+# -- ANONT (Axiom Nizam OSINT) recon integration.
+# The BBOT engine binary must be present in the image or on PATH (see ANONT_BINARY).
+anont:
+  enabled: true
+  binary: bbot
+  timeout: 30m
+  maxTimeout: 2h
+  maxConcurrent: 2
+  maxTargets: 100
+  maxEventsPerScan: 5000
+  defaultPreset: subdomain-enum
+  noDeps: true
+  allowedPresets: "subdomain-enum,web,spider,email-enum,cloud-enum,code-enum,tech-detect,fast,wayback,baddns"
+  allowedModules: ""
+  allowedFlags: "safe,passive,subdomain-enum,web,email-enum,cloud-enum,code-enum,spider,tech-detect,wayback,baddns"
 
 # -- TLS
 tls:

@@ -44,6 +44,7 @@ func RegisterRoutes(router *gin.Engine, handler *Handler) {
 	router.GET("/cdc-etl", handler.CDCETL)
 	router.GET("/netintel", handler.NetIntel)
 	router.GET("/conductor", handler.Conductor)
+	router.GET("/anont", handler.requireFrontendRoles("admin", "system-manager", "manager"), handler.ANONT)
 	router.GET("/governance", handler.requireFrontendRoles("admin", "system-manager"), handler.Governance)
 	router.GET("/operations-center", handler.requireFrontendRoles("admin", "system-manager", "manager"), handler.OperationsCenter)
 	router.GET("/lineage-version", handler.requireFrontendRoles("admin", "system-manager"), handler.VersionLineage)

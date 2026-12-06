@@ -14,6 +14,8 @@ services:
       # Kubernetes-style system audit logs are written as date-wise .log
       # files under the mounted audit volume.
       SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
+      # ANONT recon scan artifacts (events.ndjson + output.json per scan).
+      ANONT_OUTPUT_DIR: /data/anont_scans
       # Persist embedded Raft state on the mounted volume instead of the
       # container's writable layer (default would be /app/data/raft).
       AXIOMNIZAM_RAFT_DATA_DIR: /data/raft
@@ -25,6 +27,7 @@ services:
     volumes:
       - query_logs:/data/query_logs
       - audit-logs:/data/audit_logs
+      - anont-scans:/data/anont_scans
       - storage-data:/data/storage
       - raft-data:/data/raft
       - certs-data:/data/certs
@@ -72,6 +75,7 @@ volumes:
   postgres-data:
   query_logs:
   audit-logs:
+  anont-scans:
   storage-data:
   raft-data:
   certs-data:

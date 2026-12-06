@@ -1,0 +1,314 @@
+{{ define "anont-dashboard" }}
+<div class="anont-container">
+    <div class="anont-header">
+        <div class="anont-header-copy">
+            <div class="anont-eyebrow">AXIOM NIZAM OSINT · RECON</div>
+            <h1>ANONT Recon</h1>
+            <p>Launch attack-surface discovery scans, inspect retained events, and track every run from one console.</p>
+        </div>
+        <div class="anont-header-actions">
+            <span class="anont-pill anont-pill-muted" id="anontAvailability">Checking module…</span>
+            <button class="anont-btn" type="button" onclick="ANONT.refreshAll()">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                Refresh
+            </button>
+        </div>
+    </div>
+
+    <div class="anont-tabs" role="tablist" aria-label="ANONT sections">
+        <button class="anont-tab active" type="button" data-tab="overview" role="tab" aria-selected="true" onclick="ANONT.switchTab('overview')">Overview</button>
+        <button class="anont-tab" type="button" data-tab="new" role="tab" aria-selected="false" onclick="ANONT.switchTab('new')">New Scan</button>
+        <button class="anont-tab" type="button" data-tab="scans" role="tab" aria-selected="false" onclick="ANONT.switchTab('scans')">Scans <span class="anont-tab-count" id="anontScanCount">0</span></button>
+        <button class="anont-tab" type="button" data-tab="detail" role="tab" aria-selected="false" onclick="ANONT.switchTab('detail')">Scan Detail</button>
+    </div>
+
+    <div class="anont-banner" id="anontBanner" role="status" aria-live="polite" style="display:none"></div>
+
+    <!-- ================= OVERVIEW ================= -->
+    <section class="anont-panel active" id="anont-panel-overview" role="tabpanel">
+        <div class="anont-kpi-grid">
+            <div class="anont-kpi-card">
+                <div class="anont-kpi-label">Total Scans</div>
+                <div class="anont-kpi-value" id="anontKpiTotal">—</div>
+                <div class="anont-kpi-sub" id="anontKpiTotalSub">all time</div>
+            </div>
+            <div class="anont-kpi-card anont-kpi-running">
+                <div class="anont-kpi-label">Running</div>
+                <div class="anont-kpi-value" id="anontKpiRunning">—</div>
+                <div class="anont-kpi-sub" id="anontKpiRunningSub">active scans</div>
+            </div>
+            <div class="anont-kpi-card anont-kpi-ok">
+                <div class="anont-kpi-label">Completed</div>
+                <div class="anont-kpi-value" id="anontKpiCompleted">—</div>
+                <div class="anont-kpi-sub">finished cleanly</div>
+            </div>
+            <div class="anont-kpi-card anont-kpi-danger">
+                <div class="anont-kpi-label">Failed</div>
+                <div class="anont-kpi-value" id="anontKpiFailed">—</div>
+                <div class="anont-kpi-sub">errors + timeouts</div>
+            </div>
+            <div class="anont-kpi-card">
+                <div class="anont-kpi-label">Total Events</div>
+                <div class="anont-kpi-value" id="anontKpiEvents">—</div>
+                <div class="anont-kpi-sub">retained in memory</div>
+            </div>
+            <div class="anont-kpi-card">
+                <div class="anont-kpi-label">Cancelled</div>
+                <div class="anont-kpi-value" id="anontKpiCancelled">—</div>
+                <div class="anont-kpi-sub">stopped by operator</div>
+            </div>
+        </div>
+
+        <div class="anont-grid-2">
+            <div class="anont-card">
+                <div class="anont-card-head">
+                    <h3>Module Status</h3>
+                    <span class="anont-muted" id="anontStatusUpdated">—</span>
+                </div>
+                <div class="anont-status-list" id="anontModuleStatus">
+                    <div class="anont-empty anont-empty-sm">Loading status…</div>
+                </div>
+            </div>
+
+            <div class="anont-card">
+                <div class="anont-card-head">
+                    <h3>Events by Type</h3>
+                    <span class="anont-muted" id="anontEventTotal">—</span>
+                </div>
+                <div class="anont-bars" id="anontEventTypes">
+                    <div class="anont-empty anont-empty-sm">No events yet.</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="anont-card">
+            <div class="anont-card-head">
+                <h3>Recent Scans</h3>
+                <button class="anont-btn anont-btn-ghost" type="button" onclick="ANONT.switchTab('scans')">View all</button>
+            </div>
+            <div class="anont-table-wrap">
+                <table class="anont-table">
+                    <thead>
+                        <tr><th>Scan</th><th>Status</th><th>Targets</th><th>Presets</th><th>Events</th><th>Created</th><th></th></tr>
+                    </thead>
+                    <tbody id="anontRecentRows">
+                        <tr><td colspan="7"><div class="anont-empty anont-empty-sm">No scans yet.</div></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- ================= NEW SCAN ================= -->
+    <section class="anont-panel" id="anont-panel-new" role="tabpanel">
+        <div class="anont-form-layout">
+            <form class="anont-card anont-form" id="anontScanForm" onsubmit="ANONT.submitScan(event)">
+                <div class="anont-card-head">
+                    <h3>Launch a Scan</h3>
+                    <span class="anont-pill anont-pill-muted" id="anontFormLimits">—</span>
+                </div>
+
+                <label class="anont-field">
+                    <span class="anont-label">Targets <em>required</em></span>
+                    <textarea id="anontTargets" rows="5" placeholder="example.com&#10;api.example.com&#10;10.0.0.0/24&#10;https://example.com" spellcheck="false"></textarea>
+                    <span class="anont-hint">One target per line or comma-separated. Domains, IPs/CIDRs, URLs, emails, and TYPE:value selectors are accepted.</span>
+                </label>
+
+                <div class="anont-field-row">
+                    <label class="anont-field">
+                        <span class="anont-label">Scan name</span>
+                        <input type="text" id="anontName" maxlength="64" placeholder="scan-… (auto-generated)">
+                    </label>
+                    <label class="anont-field">
+                        <span class="anont-label">Timeout</span>
+                        <input type="text" id="anontTimeout" placeholder="30m">
+                        <span class="anont-hint" id="anontTimeoutHint">Uses module default.</span>
+                    </label>
+                </div>
+
+                <label class="anont-field">
+                    <span class="anont-label">Description</span>
+                    <input type="text" id="anontDescription" maxlength="256" placeholder="Optional context for this scan">
+                </label>
+
+                <div class="anont-field-row">
+                    <label class="anont-field">
+                        <span class="anont-label">Primary preset</span>
+                        <select id="anontPreset"></select>
+                        <span class="anont-hint" id="anontPresetHint">Defaults to the module preset.</span>
+                    </label>
+                    <label class="anont-field">
+                        <span class="anont-label">Additional presets</span>
+                        <select id="anontExtraPresets" multiple size="5" aria-label="Additional presets"></select>
+                        <span class="anont-hint">Hold Ctrl / Cmd to select more than one.</span>
+                    </label>
+                </div>
+
+                <div class="anont-field-row">
+                    <label class="anont-field">
+                        <span class="anont-label">Modules <em>optional</em></span>
+                        <input type="text" id="anontModules" placeholder="comma-separated allowlisted modules">
+                    </label>
+                    <label class="anont-field">
+                        <span class="anont-label">Flags <em>optional</em></span>
+                        <input type="text" id="anontFlags" placeholder="comma-separated allowlisted flags">
+                    </label>
+                </div>
+
+                <label class="anont-check">
+                    <input type="checkbox" id="anontFastMode">
+                    <span>Fast mode <small>lower accuracy, fewer modules</small></span>
+                </label>
+
+                <div class="anont-form-actions">
+                    <button class="anont-btn anont-btn-primary" type="submit" id="anontSubmitBtn">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"/><path d="M2 12h20"/><circle cx="12" cy="12" r="10"/></svg>
+                        Start Scan
+                    </button>
+                    <button class="anont-btn anont-btn-ghost" type="reset" onclick="ANONT.resetForm()">Reset</button>
+                    <span class="anont-form-note">Scans run server-side as a child <code>anont</code> process.</span>
+                </div>
+            </form>
+
+            <div class="anont-card anont-reference">
+                <div class="anont-card-head"><h3>Allowlist Reference</h3></div>
+                <div class="anont-ref-block">
+                    <h4>Presets</h4>
+                    <div class="anont-chip-list" id="anontPresetInfo"><span class="anont-muted">Loading…</span></div>
+                </div>
+                <div class="anont-ref-block">
+                    <h4>Modules</h4>
+                    <div class="anont-chip-list" id="anontAllowedModules"><span class="anont-muted">Loading…</span></div>
+                </div>
+                <div class="anont-ref-block">
+                    <h4>Flags</h4>
+                    <div class="anont-chip-list" id="anontAllowedFlags"><span class="anont-muted">Loading…</span></div>
+                </div>
+                <div class="anont-callout">
+                    <strong>Safety first.</strong> Only allowlisted presets, modules, and flags can be submitted. The default allowlist is non-destructive and excludes aggressive/deadly options.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ================= SCANS ================= -->
+    <section class="anont-panel" id="anont-panel-scans" role="tabpanel">
+        <div class="anont-toolbar">
+            <div class="anont-toolbar-group">
+                <select id="anontStatusFilter" onchange="ANONT.loadScans()" aria-label="Filter scans by status">
+                    <option value="">All statuses</option>
+                    <option value="queued">Queued</option>
+                    <option value="running">Running</option>
+                    <option value="completed">Completed</option>
+                    <option value="failed">Failed</option>
+                    <option value="cancelled">Cancelled</option>
+                </select>
+                <select id="anontLimitFilter" onchange="ANONT.loadScans()" aria-label="Scan result limit">
+                    <option value="50">50 scans</option>
+                    <option value="100" selected>100 scans</option>
+                    <option value="250">250 scans</option>
+                    <option value="500">500 scans</option>
+                </select>
+            </div>
+            <div class="anont-toolbar-group">
+                <span class="anont-muted" id="anontScanSummary">—</span>
+                <button class="anont-btn" type="button" onclick="ANONT.loadScans()">Refresh</button>
+                <button class="anont-btn anont-btn-primary" type="button" onclick="ANONT.switchTab('new')">New Scan</button>
+            </div>
+        </div>
+
+        <div class="anont-card anont-table-card">
+            <div class="anont-table-wrap">
+                <table class="anont-table">
+                    <thead>
+                        <tr><th>Scan</th><th>Status</th><th>Targets</th><th>Presets</th><th>Events</th><th>Duration</th><th>Created</th><th>Actions</th></tr>
+                    </thead>
+                    <tbody id="anontScanRows">
+                        <tr><td colspan="8"><div class="anont-empty anont-empty-sm">Loading scans…</div></td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- ================= DETAIL ================= -->
+    <section class="anont-panel" id="anont-panel-detail" role="tabpanel">
+        <div id="anontDetailEmpty" class="anont-card anont-empty-card">
+            <div class="anont-empty">
+                <svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                <h3>No scan selected</h3>
+                <p>Pick a scan from the Scans tab to inspect its events, log tail, and artifact paths.</p>
+                <button class="anont-btn" type="button" onclick="ANONT.switchTab('scans')">Browse scans</button>
+            </div>
+        </div>
+
+        <div id="anontDetailContent" style="display:none">
+            <div class="anont-detail-head">
+                <div>
+                    <div class="anont-detail-title-row">
+                        <h2 id="anontDetailName">—</h2>
+                        <span class="anont-pill" id="anontDetailStatus">—</span>
+                    </div>
+                    <div class="anont-muted anont-mono" id="anontDetailId">—</div>
+                </div>
+                <div class="anont-detail-actions">
+                    <button class="anont-btn" type="button" id="anontDetailRefresh" onclick="ANONT.loadDetail(true)">Refresh</button>
+                    <button class="anont-btn anont-btn-danger" type="button" id="anontDetailCancel" onclick="ANONT.cancelSelected()">Cancel</button>
+                    <button class="anont-btn anont-btn-danger" type="button" id="anontDetailDelete" onclick="ANONT.deleteSelected()">Delete</button>
+                </div>
+            </div>
+
+            <div class="anont-detail-grid">
+                <div class="anont-card">
+                    <div class="anont-card-head"><h3>Scan Metadata</h3></div>
+                    <dl class="anont-meta" id="anontDetailMeta"></dl>
+                </div>
+                <div class="anont-card">
+                    <div class="anont-card-head"><h3>Event Counts</h3><span class="anont-muted" id="anontDetailEventTotal">—</span></div>
+                    <div class="anont-bars" id="anontDetailEventCounts"></div>
+                </div>
+            </div>
+
+            <div class="anont-card" id="anontDetailErrorCard" style="display:none">
+                <div class="anont-card-head"><h3>Failure Detail</h3></div>
+                <pre class="anont-log" id="anontDetailError"></pre>
+            </div>
+
+            <div class="anont-card">
+                <div class="anont-card-head"><h3>Log Tail</h3><span class="anont-muted">stderr + non-JSON stdout (last 50 lines)</span></div>
+                <pre class="anont-log" id="anontDetailLog">No log output retained.</pre>
+            </div>
+
+            <div class="anont-card anont-table-card">
+                <div class="anont-card-head anont-card-head-wrap">
+                    <h3>Retained Events</h3>
+                    <div class="anont-toolbar-group">
+                        <select id="anontEventTypeFilter" onchange="ANONT.loadDetailEvents()" aria-label="Filter events by type">
+                            <option value="">All event types</option>
+                        </select>
+                        <select id="anontEventLimit" onchange="ANONT.loadDetailEvents()" aria-label="Event result limit">
+                            <option value="100">100 events</option>
+                            <option value="200" selected>200 events</option>
+                            <option value="500">500 events</option>
+                            <option value="1000">1000 events</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="anont-table-wrap anont-table-scroll">
+                    <table class="anont-table anont-table-compact">
+                        <thead>
+                            <tr><th>Type</th><th>Data</th><th>Host</th><th>Port</th><th>Module</th><th>Scope</th></tr>
+                        </thead>
+                        <tbody id="anontEventRows">
+                            <tr><td colspan="6"><div class="anont-empty anont-empty-sm">No events retained.</div></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="anont-event-footer" id="anontEventFooter"></div>
+            </div>
+        </div>
+    </section>
+</div>
+
+<script src="/static/anont-dashboard.js?v=20261203-1"></script>
+{{ end }}

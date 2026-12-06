@@ -17,7 +17,10 @@ import (
 	"syscall"
 	"time"
 
+	analyticspkg "axiomnizam.bitbd.net/axiomnizam/internal/analytics"
+	anontpkg "axiomnizam.bitbd.net/axiomnizam/internal/anont"
 	"axiomnizam.bitbd.net/axiomnizam/internal/apibanks"
+	apibuilder "axiomnizam.bitbd.net/axiomnizam/internal/apibuilder"
 	"axiomnizam.bitbd.net/axiomnizam/internal/apigateway"
 	"axiomnizam.bitbd.net/axiomnizam/internal/apiscanner"
 	"axiomnizam.bitbd.net/axiomnizam/internal/audit"
@@ -31,23 +34,20 @@ import (
 	datasourceresource "axiomnizam.bitbd.net/axiomnizam/internal/datasource"
 	"axiomnizam.bitbd.net/axiomnizam/internal/encryption"
 	"axiomnizam.bitbd.net/axiomnizam/internal/etl"
-	"axiomnizam.bitbd.net/axiomnizam/internal/frontend"
 	"axiomnizam.bitbd.net/axiomnizam/internal/eventbus"
 	exportpkg "axiomnizam.bitbd.net/axiomnizam/internal/export"
+	"axiomnizam.bitbd.net/axiomnizam/internal/federation"
+	"axiomnizam.bitbd.net/axiomnizam/internal/frontend"
 	"axiomnizam.bitbd.net/axiomnizam/internal/gatekeeper"
 	gkmodels "axiomnizam.bitbd.net/axiomnizam/internal/gatekeeper/models"
 	gkpolicy "axiomnizam.bitbd.net/axiomnizam/internal/gatekeeper/policy"
 	gkrisk "axiomnizam.bitbd.net/axiomnizam/internal/gatekeeper/risk"
-	analyticspkg "axiomnizam.bitbd.net/axiomnizam/internal/analytics"
 	gispkg "axiomnizam.bitbd.net/axiomnizam/internal/gis"
 	graphqlpkg "axiomnizam.bitbd.net/axiomnizam/internal/graphql"
 	healthpkg "axiomnizam.bitbd.net/axiomnizam/internal/health"
-	apibuilder "axiomnizam.bitbd.net/axiomnizam/internal/apibuilder"
-	authn "axiomnizam.bitbd.net/axiomnizam/internal/iam/authn"
-	netintelpkg "axiomnizam.bitbd.net/axiomnizam/internal/netintel"
-	notificationpkg "axiomnizam.bitbd.net/axiomnizam/internal/notification"
-	transformpkg "axiomnizam.bitbd.net/axiomnizam/internal/transform"
 	iampkg "axiomnizam.bitbd.net/axiomnizam/internal/iam"
+	authn "axiomnizam.bitbd.net/axiomnizam/internal/iam/authn"
+	iammw "axiomnizam.bitbd.net/axiomnizam/internal/iam/middleware"
 	iamstorage "axiomnizam.bitbd.net/axiomnizam/internal/iam/storage"
 	iamtoken "axiomnizam.bitbd.net/axiomnizam/internal/iam/token"
 	iamusers "axiomnizam.bitbd.net/axiomnizam/internal/iam/users"
@@ -56,44 +56,45 @@ import (
 	"axiomnizam.bitbd.net/axiomnizam/internal/kubeplus/admission"
 	"axiomnizam.bitbd.net/axiomnizam/internal/kubeplus/crd"
 	"axiomnizam.bitbd.net/axiomnizam/internal/kubeplus/scheduler"
-	iammw "axiomnizam.bitbd.net/axiomnizam/internal/iam/middleware"
 	"axiomnizam.bitbd.net/axiomnizam/internal/lineage"
 	"axiomnizam.bitbd.net/axiomnizam/internal/logging"
 	"axiomnizam.bitbd.net/axiomnizam/internal/metrics"
-	"axiomnizam.bitbd.net/axiomnizam/internal/observability"
 	"axiomnizam.bitbd.net/axiomnizam/internal/models"
+	netintelpkg "axiomnizam.bitbd.net/axiomnizam/internal/netintel"
 	"axiomnizam.bitbd.net/axiomnizam/internal/netintel/modes"
+	notificationpkg "axiomnizam.bitbd.net/axiomnizam/internal/notification"
+	"axiomnizam.bitbd.net/axiomnizam/internal/observability"
 	"axiomnizam.bitbd.net/axiomnizam/internal/platform"
 	genericctrl "axiomnizam.bitbd.net/axiomnizam/internal/platform/controller"
+	"axiomnizam.bitbd.net/axiomnizam/internal/platform/featureflags"
 	"axiomnizam.bitbd.net/axiomnizam/internal/platform/gc"
 	"axiomnizam.bitbd.net/axiomnizam/internal/platform/ipaccess"
 	snapshothandler "axiomnizam.bitbd.net/axiomnizam/internal/platform/snapshot"
-	querypkg "axiomnizam.bitbd.net/axiomnizam/internal/query"
-	resourcespkg "axiomnizam.bitbd.net/axiomnizam/internal/resources"
-	"axiomnizam.bitbd.net/axiomnizam/internal/platform/featureflags"
 	platformstore "axiomnizam.bitbd.net/axiomnizam/internal/platform/store"
 	"axiomnizam.bitbd.net/axiomnizam/internal/policies"
+	querypkg "axiomnizam.bitbd.net/axiomnizam/internal/query"
 	"axiomnizam.bitbd.net/axiomnizam/internal/rbac"
 	reconcilerpkg "axiomnizam.bitbd.net/axiomnizam/internal/reconciler"
+	resourcespkg "axiomnizam.bitbd.net/axiomnizam/internal/resources"
 	"axiomnizam.bitbd.net/axiomnizam/internal/reviewflow"
 	"axiomnizam.bitbd.net/axiomnizam/internal/runtime"
-	"axiomnizam.bitbd.net/axiomnizam/internal/server"
+	"axiomnizam.bitbd.net/axiomnizam/internal/secretmanager"
 	securitypkg "axiomnizam.bitbd.net/axiomnizam/internal/security"
+	"axiomnizam.bitbd.net/axiomnizam/internal/securitymon"
+	"axiomnizam.bitbd.net/axiomnizam/internal/server"
 	"axiomnizam.bitbd.net/axiomnizam/internal/storage"
 	"axiomnizam.bitbd.net/axiomnizam/internal/streaming"
 	"axiomnizam.bitbd.net/axiomnizam/internal/systemaudit"
 	"axiomnizam.bitbd.net/axiomnizam/internal/tenant"
 	axmtls "axiomnizam.bitbd.net/axiomnizam/internal/tls"
 	"axiomnizam.bitbd.net/axiomnizam/internal/tracing"
+	transformpkg "axiomnizam.bitbd.net/axiomnizam/internal/transform"
+	"axiomnizam.bitbd.net/axiomnizam/internal/utils"
 	"axiomnizam.bitbd.net/axiomnizam/internal/vectorplus"
-	"axiomnizam.bitbd.net/axiomnizam/internal/waitx"
 	"axiomnizam.bitbd.net/axiomnizam/internal/versioning"
+	"axiomnizam.bitbd.net/axiomnizam/internal/waitx"
 	"axiomnizam.bitbd.net/axiomnizam/internal/webhooks"
 	"axiomnizam.bitbd.net/axiomnizam/internal/workflows"
-	"axiomnizam.bitbd.net/axiomnizam/internal/secretmanager"
-	"axiomnizam.bitbd.net/axiomnizam/internal/federation"
-	"axiomnizam.bitbd.net/axiomnizam/internal/securitymon"
-	"axiomnizam.bitbd.net/axiomnizam/internal/utils"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/joho/godotenv"
@@ -2430,6 +2431,15 @@ func main() {
 	modeManager := netintelSystem.ModesManager()
 
 	// ====================================
+	// ANONT RECON / OSINT MODULE
+	// ====================================
+	anontSystem := anontpkg.NewSystem()
+	if err := anontSystem.Start(ctx); err != nil {
+		log.Printf("⚠️  ANONT module start failed: %v", err)
+	}
+	defer func() { _ = anontSystem.Stop() }()
+
+	// ====================================
 	// NEWLY ADDED FEATURE MODULES
 	// ====================================
 	admissionEngine := admission.NewEngine()
@@ -2506,6 +2516,12 @@ func main() {
 			c.JSON(http.StatusOK, netintelpkg.ModesDetectResponse{Detector: body.Detector, Score: score})
 		})
 	}
+
+	// ── ANONT recon / OSINT endpoints ─────────────────────────────────────
+	// Scanning is a privileged operation: the whole group requires an
+	// authenticated principal that passes the RBAC policy check.
+	anontAPI := router.Group("/api/v1/anont", authzMiddleware)
+	anontSystem.RegisterRoutes(anontAPI)
 
 	kubeplusAPI := router.Group("/api/v1/kubeplus", authMiddleware)
 	{
@@ -2986,6 +3002,9 @@ func main() {
 
 			// Wire NetIntel audit + metrics persistence
 			netintelSystem.SetKVStore(backendMgr.KV())
+
+			// Wire ANONT scan metadata persistence
+			anontSystem.SetKVStore(backendMgr.KV())
 
 			// Wire remaining modules to KV persistence in Raft mode.
 			workflows.ConfigureGlobalKVPersistence(backendMgr.KV())

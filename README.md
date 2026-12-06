@@ -27,6 +27,7 @@ AxiomNizam is a self-hosted data control plane built in Go. It provides IAM, obj
 - **ETL/CDC Pipelines** — Declarative pipeline orchestration with K8s-style reconcilers
 - **Gatekeeper 2FA** — TOTP enrollment, challenge/verify flow, trusted devices, backup codes, adaptive risk scoring
 - **Embedded Raft** — Single-binary deployment with HashiCorp Raft consensus, no external etcd required
+- **ANONT Recon / OSINT** — Allowlisted attack-surface discovery scans with a web console, REST API, and `axiomnizamctl anont` commands
 - **118 Internal Modules** — Catalog, quality, schema registry, governance, federation, feature store, ML pipelines, and more
 
 ## Codebase
@@ -182,6 +183,97 @@ Request and response bodies are captured only at `Request` /
 `RequestResponse` levels and sensitive fields (password, token, secret,
 private key, API key, and similar) are redacted before writing.
 
+### ANONT Recon / OSINT
+
+ANONT (Axiom Nizam OSINT) is the `internal/anont` module for attack-surface
+discovery. It drives the [BBOT](https://github.com/blacklanternsecurity/bbot)
+engine as a child process, streams its JSON events into a bounded per-scan
+ring, and persists artifacts under `ANONT_OUTPUT_DIR`.
+
+Install the BBOT engine on the host or in the container image:
+
+```bash
+pipx install bbot
+bbot --version
+```
+
+Configuration:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ANONT_ENABLED` | `true` | Enable the module and its routes |
+| `ANONT_BINARY` | `bbot` | Path or name of the BBOT engine executable |
+| `ANONT_HOME` | — | Optional BBOT home (config/secrets); exported to the engine as `BBOT_HOME` |
+| `ANONT_OUTPUT_DIR` | `./data/anont_scans` | Directory for `events.ndjson` and engine output |
+| `ANONT_TIMEOUT` | `30m` | Default per-scan timeout |
+| `ANONT_MAX_TIMEOUT` | `2h` | Upper bound for a requested timeout |
+| `ANONT_MAX_CONCURRENT` | `2` | Maximum simultaneous scans |
+| `ANONT_MAX_TARGETS` | `100` | Maximum targets per scan |
+| `ANONT_MAX_EVENTS_PER_SCAN` | `5000` | Events retained in memory per scan |
+| `ANONT_DEFAULT_PRESET` | `subdomain-enum` | Preset used when a request omits one |
+| `ANONT_NO_DEPS` | `true` | Pass `--no-deps` to the engine |
+| `ANONT_ALLOWED_PRESETS` | `subdomain-enum,web,...` | Comma-separated preset allowlist |
+| `ANONT_ALLOWED_MODULES` | *(empty)* | Comma-separated module allowlist |
+| `ANONT_ALLOWED_FLAGS` | `safe,passive,...` | Comma-separated flag allowlist |
+
+Only allowlisted presets, modules, and flags are accepted; the server also
+enforces the timeout, concurrency, and target limits above. Scans are kept in
+memory and mirrored to the platform KV store when available.
+
+REST API (all routes require authentication):
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/v1/anont/status` | Module status, binary probe, limits |
+| `GET` | `/api/v1/anont/presets` | Allowlisted presets |
+| `GET` | `/api/v1/anont/modules` | Allowlisted modules and flags |
+| `GET` | `/api/v1/anont/stats` | Scan and event counters |
+| `GET` | `/api/v1/anont/scans?status=&limit=` | List scans |
+| `POST` | `/api/v1/anont/scans` | Start a scan |
+| `GET` | `/api/v1/anont/scans/:id` | Scan detail |
+| `GET` | `/api/v1/anont/scans/:id/events?limit=&type=` | Retained events |
+| `POST` | `/api/v1/anont/scans/:id/cancel` | Cancel a scan |
+| `DELETE` | `/api/v1/anont/scans/:id` | Delete a terminal scan |
+
+Start a scan with `curl`:
+
+```bash
+curl -sk https://localhost:8000/api/v1/anont/scans \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"targets":["example.com"],"preset":"subdomain-enum","fast_mode":true}'
+```
+
+CLI:
+
+```bash
+axiomnizamctl anont status
+axiomnizamctl anont presets
+axiomnizamctl anont modules
+axiomnizamctl anont stats
+
+# Start a scan and wait for the result
+axiomnizamctl anont scan example.com --preset subdomain-enum --wait
+
+# Multiple targets, extra presets, modules, and flags
+axiomnizamctl anont scan example.com api.example.com \
+  --preset subdomain-enum --presets web --module httpx --flag safe
+
+axiomnizamctl anont scans --status running
+axiomnizamctl anont get <scan-id>
+axiomnizamctl anont events <scan-id> --type DNS_NAME --limit 500
+axiomnizamctl anont watch <scan-id> --interval 5s
+axiomnizamctl anont cancel <scan-id>
+axiomnizamctl anont delete <scan-id> --yes
+```
+
+Add `--output json` or `--output yaml` for machine-readable output.
+
+Web UI: signed-in admins, system managers, and managers can open `/anont` for
+an overview dashboard, a scan launcher, scan history, and an event explorer
+with log tails and per-type counts. The sidebar links jump to
+`#overview`, `#new-scan`, `#scans`, and `#detail`.
+
 ## Project Structure
 
 ```
@@ -204,6 +296,7 @@ private key, API key, and similar) are redacted before writing.
 │   ├── apigateway/                  # Rate limiting, API keys, validation
 │   ├── securitymon/                 # Anomaly detection, threat response
 │   ├── systemaudit/                 # Kubernetes-style audit logs (date-wise .log)
+│   ├── anont/                        # ANONT recon / OSINT scans (API, runner, storage)
 │   └── ...                          # 111 modules total
 ├── helm/axiomnizam/                 # Helm chart
 ├── docs/                            # Documentation

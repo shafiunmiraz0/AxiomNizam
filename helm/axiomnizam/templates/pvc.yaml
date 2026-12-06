@@ -92,3 +92,23 @@ spec:
     requests:
       storage: {{ .Values.persistence.auditLogs.size }}
 {{- end }}
+
+{{- if .Values.persistence.anontScans.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "axiomnizam.fullname" . }}-anont-scans
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "axiomnizam.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - {{ .Values.persistence.anontScans.accessMode }}
+  {{- if .Values.persistence.anontScans.storageClass }}
+  storageClassName: {{ .Values.persistence.anontScans.storageClass }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.anontScans.size }}
+{{- end }}

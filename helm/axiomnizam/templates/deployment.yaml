@@ -100,6 +100,8 @@ spec:
               mountPath: /data/query_logs
             - name: audit-logs
               mountPath: /data/audit_logs
+            - name: anont-scans
+              mountPath: /data/anont_scans
             {{- if .Values.iam.rsaPrivateKey }}
             - name: rsa-key
               mountPath: /secrets/iam
@@ -150,6 +152,13 @@ spec:
           {{- if .Values.persistence.auditLogs.enabled }}
           persistentVolumeClaim:
             claimName: {{ include "axiomnizam.fullname" . }}-audit-logs
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: anont-scans
+          {{- if .Values.persistence.anontScans.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "axiomnizam.fullname" . }}-anont-scans
           {{- else }}
           emptyDir: {}
           {{- end }}

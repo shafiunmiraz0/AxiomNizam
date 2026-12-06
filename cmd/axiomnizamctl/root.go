@@ -59,9 +59,23 @@ func skipConfigInit(cmd *cobra.Command) bool {
 		return true
 	}
 
-	return commandPathContains(cmd, "wait") ||
-		commandPathContains(cmd, "scan") ||
-		commandPathContains(cmd, "discover")
+	// Leave commands that talk to their own targets alone; everything else
+	// needs the CLI context (server URL + token) initialized.
+	if commandPathContains(cmd, "wait") {
+		return true
+	}
+	// A top-level "scan"/"discover" tree talks to its own targets (e.g. the
+	// Trivy scanner), but nested commands such as "anont scan" go through the
+	// API and need a context.
+	top := cmd
+	for top.Parent() != nil && top.Parent().Parent() != nil {
+		top = top.Parent()
+	}
+	if top != nil && (top.Name() == "scan" || top.Name() == "discover") {
+		return true
+	}
+
+	return false
 }
 
 func commandPathContains(cmd *cobra.Command, name string) bool {

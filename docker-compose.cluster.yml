@@ -32,6 +32,7 @@ services:
       AXIOMNIZAM_RAFT_ADVERTISE_ADDR: axiomnizam-1:9700
       AXIOMNIZAM_RAFT_BOOTSTRAP: "true"
       SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
+      ANONT_OUTPUT_DIR: /data/anont_scans
       AXIOMNIZAM_RAFT_DATA_DIR: /data/raft
     depends_on:
       postgres:
@@ -39,6 +40,7 @@ services:
     volumes:
       - query_logs:/data/query_logs
       - audit-logs-1:/data/audit_logs
+      - anont-scans-1:/data/anont_scans
       - storage-data:/data/storage
       - raft-data-1:/data/raft
       - certs-data:/data/certs
@@ -60,6 +62,7 @@ services:
       AXIOMNIZAM_RAFT_ADVERTISE_ADDR: axiomnizam-2:9700
       AXIOMNIZAM_RAFT_BOOTSTRAP: "false"
       SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
+      ANONT_OUTPUT_DIR: /data/anont_scans
       AXIOMNIZAM_RAFT_DATA_DIR: /data/raft
     depends_on:
       postgres:
@@ -67,6 +70,7 @@ services:
     volumes:
       - query_logs:/data/query_logs
       - audit-logs-2:/data/audit_logs
+      - anont-scans-2:/data/anont_scans
       - storage-data:/data/storage
       - raft-data-2:/data/raft
       - certs-data:/data/certs
@@ -88,6 +92,7 @@ services:
       AXIOMNIZAM_RAFT_ADVERTISE_ADDR: axiomnizam-3:9700
       AXIOMNIZAM_RAFT_BOOTSTRAP: "false"
       SYSTEM_AUDIT_LOG_DIR: /data/audit_logs
+      ANONT_OUTPUT_DIR: /data/anont_scans
       AXIOMNIZAM_RAFT_DATA_DIR: /data/raft
     depends_on:
       postgres:
@@ -95,6 +100,7 @@ services:
     volumes:
       - query_logs:/data/query_logs
       - audit-logs-3:/data/audit_logs
+      - anont-scans-3:/data/anont_scans
       - storage-data:/data/storage
       - raft-data-3:/data/raft
       - certs-data:/data/certs
@@ -137,6 +143,9 @@ volumes:
   audit-logs-1:
   audit-logs-2:
   audit-logs-3:
+  anont-scans-1:
+  anont-scans-2:
+  anont-scans-3:
   storage-data:
   raft-data-1:
   raft-data-2:

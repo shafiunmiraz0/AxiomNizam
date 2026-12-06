@@ -324,6 +324,17 @@ func (h *Handler) Conductor(c *gin.Context) {
 	c.HTML(http.StatusOK, "layout.html", h.templateData(c, "AxiomNizam - Conductor", "conductor-dashboard", nil))
 }
 
+// ANONT serves the ANONT recon / OSINT console.
+func (h *Handler) ANONT(c *gin.Context) {
+	embedded := c.Query("embed") == "1" || strings.EqualFold(c.Query("embed"), "true")
+	if embedded {
+		setNoCacheHeaders(c)
+	}
+	c.HTML(http.StatusOK, "layout.html", h.templateData(c, "AxiomNizam - ANONT Recon", "anont-dashboard", gin.H{
+		"embedded": embedded,
+	}))
+}
+
 // Favicon serves a favicon
 func (h *Handler) Favicon(c *gin.Context) {
 	c.Header("Content-Type", "image/svg+xml")
