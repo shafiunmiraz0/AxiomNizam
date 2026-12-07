@@ -57,7 +57,6 @@ data:
 
   # ANONT (Axiom Nizam OSINT) recon integration
   ANONT_ENABLED: {{ .Values.anont.enabled | quote }}
-  ANONT_BINARY: {{ .Values.anont.binary | quote }}
   ANONT_OUTPUT_DIR: /data/anont_scans
   ANONT_TIMEOUT: {{ .Values.anont.timeout | quote }}
   ANONT_MAX_TIMEOUT: {{ .Values.anont.maxTimeout | quote }}
@@ -65,7 +64,18 @@ data:
   ANONT_MAX_TARGETS: {{ .Values.anont.maxTargets | quote }}
   ANONT_MAX_EVENTS_PER_SCAN: {{ .Values.anont.maxEventsPerScan | quote }}
   ANONT_DEFAULT_PRESET: {{ .Values.anont.defaultPreset | quote }}
-  ANONT_NO_DEPS: {{ .Values.anont.noDeps | quote }}
+  ANONT_WORKERS: {{ .Values.anont.workers | quote }}
+  {{- if .Values.anont.wordlist }}
+  ANONT_WORDLIST: {{ .Values.anont.wordlist | quote }}
+  {{- end }}
+  ANONT_HTTP_TIMEOUT: {{ .Values.anont.httpTimeout | quote }}
+  ANONT_DNS_TIMEOUT: {{ .Values.anont.dnsTimeout | quote }}
+  {{- if .Values.anont.dnsNameservers }}
+  ANONT_DNS_NAMESERVERS: {{ .Values.anont.dnsNameservers | quote }}
+  {{- end }}
+  {{- if .Values.anont.portscanPorts }}
+  ANONT_PORTSCAN_PORTS: {{ .Values.anont.portscanPorts | quote }}
+  {{- end }}
   ANONT_ALLOWED_PRESETS: {{ .Values.anont.allowedPresets | quote }}
   ANONT_ALLOWED_MODULES: {{ .Values.anont.allowedModules | quote }}
   ANONT_ALLOWED_FLAGS: {{ .Values.anont.allowedFlags | quote }}

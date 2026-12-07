@@ -62,7 +62,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     iw \
     wpasupplicant \
     wireless-tools \
+    git \
     && rm -rf /var/lib/apt/lists/*
+
+# ANONT runs entirely on the embedded native Go recon engine. No Python,
+# pipx, BBOT, masscan, or external scanner binaries are required at runtime.
 
 # Create non-root user (Phase 12 — principle of least privilege)
 RUN groupadd --gid 1000 axiomnizam \

@@ -1,13 +1,11 @@
 package scanner
 
 import (
-	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -15,15 +13,20 @@ import (
 	"axiomnizam.bitbd.net/axiomnizam/internal/anont/models"
 	"axiomnizam.bitbd.net/axiomnizam/internal/anont/storage"
 	"axiomnizam.bitbd.net/axiomnizam/internal/logging"
+
+	bbotconfig "axiomnizam.bitbd.net/axiomnizam/internal/anont/bbot/config"
+	"axiomnizam.bitbd.net/axiomnizam/internal/anont/bbot/engine"
+	"axiomnizam.bitbd.net/axiomnizam/internal/anont/bbot/event"
 )
 
 const (
-	maxLogTail         = 50
-	maxScanLineBytes   = 8 * 1024 * 1024
-	maxProbeOutputSize = 4096
+	maxLogTail       = 50
+	maxScanLineBytes = 8 * 1024 * 1024
 )
 
-// ProbeResult describes whether the engine binary can be executed.
+// ProbeResult describes the embedded recon engine's availability. The
+// native Go engine is always available; Path/Version are kept so the HTTP
+// status schema stays stable for existing API clients.
 type ProbeResult struct {
 	Available bool   `json:"available"`
 	Path      string `json:"path,omitempty"`
@@ -31,7 +34,7 @@ type ProbeResult struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// Runner executes ANONT scans as child processes.
+// Runner executes ANONT scans with the embedded native Go recon engine.
 type Runner struct {
 	cfg   config.Config
 	store storage.Store
@@ -62,35 +65,20 @@ func NewRunner(cfg config.Config, store storage.Store) *Runner {
 // Config returns the runner configuration.
 func (r *Runner) Config() config.Config { return r.cfg }
 
-// Probe locates the ANONT engine binary and records its version. The result is cached.
+// Probe reports the embedded engine. It never fails; it exists for API
+// compatibility with the previous child-process implementation.
 func (r *Runner) Probe(ctx context.Context) ProbeResult {
 	r.probeOnce.Do(func() {
-		path, err := exec.LookPath(r.cfg.Binary)
-		if err != nil {
-			r.probe = ProbeResult{
-				Available: false,
-				Error:     fmt.Sprintf("ANONT engine binary %q not found in PATH: %v", r.cfg.Binary, err),
-			}
-			return
+		r.probe = ProbeResult{
+			Available: true,
+			Path:      "native",
+			Version:   "embedded-go-engine",
 		}
-		result := ProbeResult{Available: true, Path: path}
-
-		probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		out, err := exec.CommandContext(probeCtx, path, "--version").CombinedOutput()
-		if len(out) > maxProbeOutputSize {
-			out = out[:maxProbeOutputSize]
-		}
-		if err != nil {
-			result.Error = fmt.Sprintf("%s --version failed: %v", r.cfg.Binary, err)
-		}
-		result.Version = firstLine(string(out))
-		r.probe = result
 	})
 	return r.probe
 }
 
-// Available reports whether the binary was found by Probe.
+// Available reports whether the engine can run scans.
 func (r *Runner) Available(ctx context.Context) bool {
 	return r.Probe(ctx).Available
 }
@@ -159,38 +147,16 @@ func (r *Runner) run(ctx context.Context, scan *models.Scan) {
 	eventsFile := filepath.Join(baseDir, "events.ndjson")
 	scanDir := filepath.Join(baseDir, scan.Name)
 	if err := os.MkdirAll(baseDir, 0o750); err != nil {
-		r.finish(scan, models.StatusFailed, fmt.Sprintf("create output dir: %v", err), 0, nil, nil, 0)
+		r.finish(scan, models.StatusFailed, fmt.Sprintf("create output dir: %v", err), 1, nil, nil, 0)
 		return
 	}
 
 	events, err := os.OpenFile(eventsFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
 	if err != nil {
-		r.finish(scan, models.StatusFailed, fmt.Sprintf("open events file: %v", err), 0, nil, nil, 0)
+		r.finish(scan, models.StatusFailed, fmt.Sprintf("open events file: %v", err), 1, nil, nil, 0)
 		return
 	}
 	defer events.Close()
-
-	args := BuildArgs(scan, r.cfg, baseDir)
-	cmd := exec.CommandContext(runCtx, r.cfg.Binary, args...)
-	cmd.Dir = baseDir
-	cmd.Env = append(os.Environ(), "NO_COLOR=1")
-	if r.cfg.Home != "" {
-		cmd.Env = append(cmd.Env, "BBOT_HOME="+r.cfg.Home)
-	}
-	configureProcess(cmd)
-
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		events.Close()
-		r.finish(scan, models.StatusFailed, fmt.Sprintf("stdout pipe: %v", err), 0, nil, nil, 0)
-		return
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		events.Close()
-		r.finish(scan, models.StatusFailed, fmt.Sprintf("stderr pipe: %v", err), 0, nil, nil, 0)
-		return
-	}
 
 	started := time.Now().UTC()
 	scan.Status = models.StatusRunning
@@ -201,14 +167,6 @@ func (r *Runner) run(ctx context.Context, scan *models.Scan) {
 		logging.Z().Warn(fmt.Sprintf("anont runner: update running scan=%s err=%v", scan.ID, err))
 	}
 
-	if err := cmd.Start(); err != nil {
-		events.Close()
-		r.finish(scan, models.StatusFailed, fmt.Sprintf("start anont: %v", err), 0, nil, nil, 0)
-		return
-	}
-	scan.PID = cmd.Process.Pid
-	_ = r.store.Update(scan)
-
 	var (
 		mu     sync.Mutex
 		counts = make(map[string]int)
@@ -216,49 +174,43 @@ func (r *Runner) run(ctx context.Context, scan *models.Scan) {
 		total  int
 	)
 
-	var readers sync.WaitGroup
-	readers.Add(2)
-
-	go func() {
-		defer readers.Done()
-		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 64*1024), maxScanLineBytes)
-		for sc.Scan() {
-			line := append([]byte(nil), sc.Bytes()...)
-			ev, parseErr := models.ParseEvent(line)
-			if parseErr != nil || !r.store.AppendEvent(scan.ID, ev) {
-				mu.Lock()
-				tail = appendTail(tail, strings.TrimSpace(string(line)))
-				mu.Unlock()
-				continue
-			}
-			if _, werr := events.Write(append(line, '\n')); werr != nil {
-				logging.Z().Warn(fmt.Sprintf("anont runner: write events scan=%s err=%v", scan.ID, werr))
-			}
-			mu.Lock()
-			total++
-			counts[ev.Type]++
-			mu.Unlock()
+	sink := func(ev *event.Event) error {
+		model := toModelEvent(ev)
+		if !r.store.AppendEvent(scan.ID, model) {
+			return nil
 		}
-	}()
-
-	go func() {
-		defer readers.Done()
-		sc := bufio.NewScanner(stderr)
-		sc.Buffer(make([]byte, 16*1024), 256*1024)
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
-			if line == "" {
-				continue
-			}
-			mu.Lock()
-			tail = appendTail(tail, line)
-			mu.Unlock()
+		line, err := json.Marshal(model)
+		if err != nil {
+			return nil
 		}
-	}()
+		mu.Lock()
+		defer mu.Unlock()
+		if len(line) > maxScanLineBytes {
+			return nil
+		}
+		if _, werr := events.Write(append(line, '\n')); werr != nil {
+			return fmt.Errorf("write events file: %w", werr)
+		}
+		total++
+		counts[model.Type]++
+		return nil
+	}
 
-	readers.Wait()
-	waitErr := cmd.Wait()
+	logger := func(line string) {
+		mu.Lock()
+		tail = appendTail(tail, line)
+		mu.Unlock()
+	}
+
+	spec := engine.Spec{
+		Targets:  scan.Targets,
+		Presets:  scan.Presets,
+		Modules:  scan.Modules,
+		Flags:    scan.Flags,
+		FastMode: scan.FastMode,
+		Logger:   logger,
+	}
+	_, runErr := engine.Run(runCtx, r.engineConfig(scan), spec, sink)
 
 	mu.Lock()
 	finalCounts := make(map[string]int, len(counts))
@@ -280,20 +232,74 @@ func (r *Runner) run(ctx context.Context, scan *models.Scan) {
 	case ctx.Err() == context.Canceled:
 		status = models.StatusCancelled
 		message = "scan cancelled"
+		exitCode = 130
 	case runCtx.Err() == context.DeadlineExceeded:
 		status = models.StatusFailed
 		message = fmt.Sprintf("scan timed out after %s", timeout)
-	case waitErr != nil:
+		exitCode = 1
+	case runErr != nil:
 		status = models.StatusFailed
-		message = fmt.Sprintf("anont exited with error: %v", waitErr)
-		if len(finalTail) > 0 {
-			message += ": " + finalTail[len(finalTail)-1]
-		}
-	}
-	if exitErr, ok := waitErr.(*exec.ExitError); ok {
-		exitCode = exitErr.ExitCode()
+		message = runErr.Error()
+		exitCode = 1
 	}
 	r.finish(scan, status, message, exitCode, finalCounts, finalTail, finalTotal)
+}
+
+func (r *Runner) engineConfig(scan *models.Scan) bbotconfig.Config {
+	cfg := bbotconfig.Default()
+	cfg.ScanID = scan.ID
+	cfg.Targets = append([]string(nil), scan.Targets...)
+	if r.cfg.EngineWorkers > 0 {
+		cfg.MaxWorkers = r.cfg.EngineWorkers
+	}
+	if r.cfg.WordlistPath != "" {
+		cfg.WordlistPath = r.cfg.WordlistPath
+	}
+	if len(r.cfg.PortscanPorts) > 0 {
+		cfg.PortscanPorts = append([]int(nil), r.cfg.PortscanPorts...)
+	}
+	if r.cfg.HTTPTimeout > 0 {
+		cfg.HTTPTimeout = r.cfg.HTTPTimeout
+	}
+	if r.cfg.DNSTimeout > 0 {
+		cfg.DNSTimeout = r.cfg.DNSTimeout
+	}
+	if len(r.cfg.DNSNameservers) > 0 {
+		cfg.DNSNameservers = append([]string(nil), r.cfg.DNSNameservers...)
+	}
+	if r.cfg.CertSpotterAPIKey != "" {
+		cfg.APIKeys["certspotter"] = r.cfg.CertSpotterAPIKey
+	}
+	if r.cfg.OTXAPIKey != "" {
+		cfg.APIKeys["otx"] = r.cfg.OTXAPIKey
+	}
+	for module, key := range r.cfg.ModuleAPIKeys {
+		if key != "" {
+			cfg.APIKeys[module] = key
+		}
+	}
+	cfg.URLScanURLs = r.cfg.URLScanURLs
+	cfg.EmitRawDNSRecords = r.cfg.EmitRawDNSRecords
+	return cfg
+}
+
+func toModelEvent(ev *event.Event) *models.Event {
+	if ev == nil {
+		return nil
+	}
+	return &models.Event{
+		Type:          string(ev.Type),
+		UUID:          ev.UUID,
+		Data:          ev.Data,
+		DataJSON:      ev.DataJSON,
+		Host:          ev.Host,
+		Port:          ev.Port,
+		ScopeDistance: ev.ScopeDistance,
+		Timestamp:     ev.Timestamp,
+		Tags:          ev.TagList(),
+		Module:        ev.Module,
+		Parent:        ev.ParentID,
+	}
 }
 
 // finish writes the terminal state.
@@ -329,12 +335,4 @@ func appendTail(tail []string, line string) []string {
 		tail = tail[len(tail)-maxLogTail:]
 	}
 	return tail
-}
-
-func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if idx := strings.IndexByte(s, '\n'); idx >= 0 {
-		return strings.TrimSpace(s[:idx])
-	}
-	return s
 }

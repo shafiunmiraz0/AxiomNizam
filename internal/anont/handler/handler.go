@@ -70,7 +70,7 @@ func (h *Handler) Status(c *gin.Context) {
 		Status:         "success",
 		Enabled:        h.cfg.Enabled,
 		Available:      probe.Available,
-		Binary:         h.cfg.Binary,
+		Binary:         "native",
 		Probe:          probe,
 		OutputDir:      h.cfg.AbsOutputDir(),
 		DefaultPreset:  h.cfg.DefaultPreset,

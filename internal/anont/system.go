@@ -9,7 +9,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"time"
 
 	"axiomnizam.bitbd.net/axiomnizam/internal/anont/config"
 	"axiomnizam.bitbd.net/axiomnizam/internal/anont/handler"
@@ -51,8 +50,7 @@ func NewSystemWithConfig(cfg config.Config) *System {
 // Name returns the module identifier.
 func (s *System) Name() string { return "anont" }
 
-// Start validates configuration, creates the artifact directory, and probes
-// for the engine binary.
+// Start validates configuration and creates the scan artifact directory.
 func (s *System) Start(ctx context.Context) error {
 	if err := s.cfg.Validate(); err != nil {
 		return err
@@ -65,19 +63,8 @@ func (s *System) Start(ctx context.Context) error {
 		return fmt.Errorf("anont: create output dir: %w", err)
 	}
 
-	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	probe := s.runner.Probe(probeCtx)
-	if !probe.Available {
-		logging.Z().Warn(fmt.Sprintf("anont: module enabled but %s", probe.Error))
-		return nil
-	}
-	version := probe.Version
-	if version == "" {
-		version = "unknown version"
-	}
-	logging.Z().Info(fmt.Sprintf("anont: module started (binary=%s version=%s output=%s max_concurrent=%d)",
-		probe.Path, version, s.cfg.AbsOutputDir(), s.cfg.MaxConcurrent))
+	logging.Z().Info(fmt.Sprintf("anont: native Go engine started (output=%s max_concurrent=%d workers=%d)",
+		s.cfg.AbsOutputDir(), s.cfg.MaxConcurrent, s.cfg.EngineWorkers))
 	return nil
 }
 

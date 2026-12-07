@@ -1,10 +1,11 @@
 // Package config holds configuration for the ANONT recon module.
 //
+// Scans run entirely in-process through the embedded native Go engine, so no
+// external scanner binary is required.
+//
 // Environment variables (all optional):
 //
 //	ANONT_ENABLED              enable the module (default true)
-//	ANONT_BINARY               path/name of the BBOT engine executable (default "bbot")
-//	ANONT_HOME                 value exported as BBOT_HOME to the child process
 //	ANONT_OUTPUT_DIR           root directory for scan artifacts (default "./data/anont_scans")
 //	ANONT_TIMEOUT              default per-scan timeout (default 30m)
 //	ANONT_MAX_TIMEOUT          hard cap for request-supplied timeouts (default 2h)
@@ -15,7 +16,12 @@
 //	ANONT_ALLOWED_MODULES      comma-separated module allowlist (empty = none)
 //	ANONT_ALLOWED_FLAGS        comma-separated flag allowlist
 //	ANONT_DEFAULT_PRESET       preset used when the request omits one (default "subdomain-enum")
-//	ANONT_NO_DEPS              pass --no-deps to the engine (default true)
+//	ANONT_WORKERS              concurrent engine workers (default 8)
+//	ANONT_WORDLIST             filesystem path or URL for the subdomain wordlist
+//	ANONT_HTTP_TIMEOUT         per-request HTTP timeout (default 10s)
+//	ANONT_DNS_TIMEOUT          per-lookup DNS timeout (default 5s)
+//	ANONT_DNS_NAMESERVERS      comma-separated DNS resolvers (default system)
+//	ANONT_PORTSCAN_PORTS       comma-separated TCP ports for the portscan module
 package config
 
 import (
@@ -28,7 +34,6 @@ import (
 )
 
 const (
-	DefaultBinary           = "bbot"
 	DefaultOutputDir        = "./data/anont_scans"
 	DefaultTimeout          = 30 * time.Minute
 	DefaultMaxTimeout       = 2 * time.Hour
@@ -36,9 +41,12 @@ const (
 	DefaultMaxTargets       = 100
 	DefaultMaxEventsPerScan = 5000
 	DefaultPreset           = "subdomain-enum"
+	DefaultEngineWorkers    = 8
+	DefaultHTTPTimeout      = 10 * time.Second
+	DefaultDNSTimeout       = 5 * time.Second
 
 	// DefaultAllowedPresets is a conservative subset of the presets shipped
-	// with the BBOT engine. Operators can widen it with ANONT_ALLOWED_PRESETS.
+	// with the native engine. Operators can widen it with ANONT_ALLOWED_PRESETS.
 	DefaultAllowedPresets = "subdomain-enum,web,spider,email-enum,cloud-enum,code-enum,tech-detect,fast,wayback,baddns"
 
 	// DefaultAllowedFlags keeps scans non-destructive. The "deadly" and
@@ -49,8 +57,6 @@ const (
 // Config controls how ANONT scans are validated and executed.
 type Config struct {
 	Enabled          bool
-	Binary           string
-	Home             string
 	OutputDir        string
 	Timeout          time.Duration
 	MaxTimeout       time.Duration
@@ -61,14 +67,29 @@ type Config struct {
 	AllowedModules   []string
 	AllowedFlags     []string
 	DefaultPreset    string
-	NoDeps           bool
+
+	// Native engine tuning.
+	EngineWorkers  int
+	WordlistPath   string
+	HTTPTimeout    time.Duration
+	DNSTimeout     time.Duration
+	DNSNameservers []string
+	PortscanPorts  []int
+
+	// Optional passive-source API credentials.
+	CertSpotterAPIKey string
+	OTXAPIKey         string
+	URLScanURLs       bool
+	EmitRawDNSRecords bool
+
+	// Additional passive-source API credentials, indexed by bbot module name.
+	ModuleAPIKeys map[string]string
 }
 
 // DefaultConfig returns the built-in defaults.
 func DefaultConfig() Config {
 	return Config{
 		Enabled:          true,
-		Binary:           DefaultBinary,
 		OutputDir:        DefaultOutputDir,
 		Timeout:          DefaultTimeout,
 		MaxTimeout:       DefaultMaxTimeout,
@@ -79,7 +100,10 @@ func DefaultConfig() Config {
 		AllowedModules:   nil,
 		AllowedFlags:     splitCSV(DefaultAllowedFlags),
 		DefaultPreset:    DefaultPreset,
-		NoDeps:           true,
+		EngineWorkers:    DefaultEngineWorkers,
+		HTTPTimeout:      DefaultHTTPTimeout,
+		DNSTimeout:       DefaultDNSTimeout,
+		ModuleAPIKeys:    map[string]string{},
 	}
 }
 
@@ -88,8 +112,6 @@ func LoadFromEnv() Config {
 	cfg := DefaultConfig()
 
 	cfg.Enabled = envBool("ANONT_ENABLED", cfg.Enabled)
-	cfg.Binary = envString("ANONT_BINARY", cfg.Binary)
-	cfg.Home = envString("ANONT_HOME", cfg.Home)
 	cfg.OutputDir = envString("ANONT_OUTPUT_DIR", cfg.OutputDir)
 	cfg.Timeout = envDuration("ANONT_TIMEOUT", cfg.Timeout)
 	cfg.MaxTimeout = envDuration("ANONT_MAX_TIMEOUT", cfg.MaxTimeout)
@@ -97,7 +119,36 @@ func LoadFromEnv() Config {
 	cfg.MaxTargets = envInt("ANONT_MAX_TARGETS", cfg.MaxTargets)
 	cfg.MaxEventsPerScan = envInt("ANONT_MAX_EVENTS_PER_SCAN", cfg.MaxEventsPerScan)
 	cfg.DefaultPreset = strings.ToLower(envString("ANONT_DEFAULT_PRESET", cfg.DefaultPreset))
-	cfg.NoDeps = envBool("ANONT_NO_DEPS", cfg.NoDeps)
+	cfg.EngineWorkers = envInt("ANONT_WORKERS", cfg.EngineWorkers)
+	cfg.WordlistPath = envString("ANONT_WORDLIST", cfg.WordlistPath)
+	cfg.HTTPTimeout = envDuration("ANONT_HTTP_TIMEOUT", cfg.HTTPTimeout)
+	cfg.DNSTimeout = envDuration("ANONT_DNS_TIMEOUT", cfg.DNSTimeout)
+	cfg.CertSpotterAPIKey = envString("ANONT_CERTSPOTTER_API_KEY", cfg.CertSpotterAPIKey)
+	cfg.OTXAPIKey = envString("ANONT_OTX_API_KEY", cfg.OTXAPIKey)
+	cfg.URLScanURLs = envBool("ANONT_URLSCAN_URLS", cfg.URLScanURLs)
+	cfg.EmitRawDNSRecords = envBool("ANONT_EMIT_RAW_DNS", cfg.EmitRawDNSRecords)
+
+	for module, envKey := range map[string]string{
+		"chaos":          "ANONT_CHAOS_API_KEY",
+		"securitytrails": "ANONT_SECURITYTRAILS_API_KEY",
+		"virustotal":     "ANONT_VIRUSTOTAL_API_KEY",
+		"fullhunt":       "ANONT_FULLHUNT_API_KEY",
+		"c99":            "ANONT_C99_API_KEY",
+		"leakix":         "ANONT_LEAKIX_API_KEY",
+		"bufferoverrun":  "ANONT_BUFFEROVERRUN_API_KEY",
+		"censys":         "ANONT_CENSYS_API_KEY",
+		"shodan":         "ANONT_SHODAN_API_KEY",
+		"otilabs":        "ANONT_OTILABS_API_KEY",
+		"dnsdumpster":    "ANONT_DNSDUMPSTER_API_KEY",
+		"trickest":       "ANONT_TRICKEST_API_KEY",
+		"bevigil":        "ANONT_BEVIGIL_API_KEY",
+		"subdomainradar": "ANONT_SUBDOMAINRADAR_API_KEY",
+		"github":         "ANONT_GITHUB_API_KEY",
+	} {
+		if key := envString(envKey, ""); key != "" {
+			cfg.ModuleAPIKeys[module] = key
+		}
+	}
 
 	if raw := strings.TrimSpace(os.Getenv("ANONT_ALLOWED_PRESETS")); raw != "" {
 		cfg.AllowedPresets = splitCSV(raw)
@@ -108,6 +159,12 @@ func LoadFromEnv() Config {
 	if raw := strings.TrimSpace(os.Getenv("ANONT_ALLOWED_FLAGS")); raw != "" {
 		cfg.AllowedFlags = splitCSV(raw)
 	}
+	if raw := strings.TrimSpace(os.Getenv("ANONT_DNS_NAMESERVERS")); raw != "" {
+		cfg.DNSNameservers = splitCSV(raw)
+	}
+	if raw := strings.TrimSpace(os.Getenv("ANONT_PORTSCAN_PORTS")); raw != "" {
+		cfg.PortscanPorts = parsePorts(raw)
+	}
 
 	cfg.normalize()
 	return cfg
@@ -115,9 +172,6 @@ func LoadFromEnv() Config {
 
 // Validate checks invariants and returns a descriptive error.
 func (c Config) Validate() error {
-	if strings.TrimSpace(c.Binary) == "" {
-		return fmt.Errorf("anont: binary path must not be empty")
-	}
 	if strings.TrimSpace(c.OutputDir) == "" {
 		return fmt.Errorf("anont: output directory must not be empty")
 	}
@@ -170,9 +224,8 @@ func (c Config) IsFlagAllowed(name string) bool {
 }
 
 func (c *Config) normalize() {
-	c.Binary = strings.TrimSpace(c.Binary)
 	c.OutputDir = strings.TrimSpace(c.OutputDir)
-	c.Home = strings.TrimSpace(c.Home)
+	c.WordlistPath = strings.TrimSpace(c.WordlistPath)
 	c.DefaultPreset = strings.ToLower(strings.TrimSpace(c.DefaultPreset))
 	if c.Timeout <= 0 {
 		c.Timeout = DefaultTimeout
@@ -180,9 +233,33 @@ func (c *Config) normalize() {
 	if c.MaxTimeout <= 0 || c.MaxTimeout < c.Timeout {
 		c.MaxTimeout = c.Timeout
 	}
+	if c.EngineWorkers <= 0 {
+		c.EngineWorkers = DefaultEngineWorkers
+	}
+	if c.HTTPTimeout <= 0 {
+		c.HTTPTimeout = DefaultHTTPTimeout
+	}
+	if c.DNSTimeout <= 0 {
+		c.DNSTimeout = DefaultDNSTimeout
+	}
 	c.AllowedPresets = normalizeList(c.AllowedPresets)
 	c.AllowedModules = normalizeList(c.AllowedModules)
 	c.AllowedFlags = normalizeList(c.AllowedFlags)
+	c.DNSNameservers = normalizeList(c.DNSNameservers)
+
+	ports := make([]int, 0, len(c.PortscanPorts))
+	seen := make(map[int]struct{}, len(c.PortscanPorts))
+	for _, port := range c.PortscanPorts {
+		if port < 1 || port > 65535 {
+			continue
+		}
+		if _, ok := seen[port]; ok {
+			continue
+		}
+		seen[port] = struct{}{}
+		ports = append(ports, port)
+	}
+	c.PortscanPorts = ports
 }
 
 func normalizeList(items []string) []string {
@@ -198,6 +275,23 @@ func normalizeList(items []string) []string {
 		}
 		seen[item] = struct{}{}
 		out = append(out, item)
+	}
+	return out
+}
+
+func parsePorts(raw string) []int {
+	parts := strings.Split(raw, ",")
+	out := make([]int, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		port, err := strconv.Atoi(part)
+		if err != nil || port < 1 || port > 65535 {
+			continue
+		}
+		out = append(out, port)
 	}
 	return out
 }

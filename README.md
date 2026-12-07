@@ -186,32 +186,61 @@ private key, API key, and similar) are redacted before writing.
 ### ANONT Recon / OSINT
 
 ANONT (Axiom Nizam OSINT) is the `internal/anont` module for attack-surface
-discovery. It drives the [BBOT](https://github.com/blacklanternsecurity/bbot)
-engine as a child process, streams its JSON events into a bounded per-scan
-ring, and persists artifacts under `ANONT_OUTPUT_DIR`.
+discovery. It runs an embedded native Go port of the
+[BBOT](https://github.com/blacklanternsecurity/bbot) event engine and module
+set in-process, streams events into a bounded per-scan ring, and persists
+artifacts under `ANONT_OUTPUT_DIR`. No Python, BBOT, masscan, or external
+scanner binary is required at runtime.
 
-Install the BBOT engine on the host or in the container image:
-
-```bash
-pipx install bbot
-bbot --version
-```
+The engine mirrors BBOT's core concepts: typed events (`DNS_NAME`,
+`IP_ADDRESS`, `OPEN_TCP_PORT`, `URL`, `HTTP_RESPONSE`, `FINDING`, ...),
+scope distance, target/blacklist matching, presets, and flag-driven module
+selection. The first ported module batch covers DNS resolution, subdomain
+brute-force, common SRV records, HTTP probing, native TCP port scanning,
+certificate transparency (`crt.sh`), Wayback Machine CDX, `robots.txt`,
+TLS certificate extraction, technology fingerprinting, `security.txt`,
+takeover detection, speculation, and excavation. Passive DNS sources include
+`crt.sh`, Cert Spotter, AnubisDB, HackerTarget, RapidDNS, subdomain.center,
+urlscan.io, and AlienVault OTX (with an API key); DNS record modules cover CAA,
+BIMI, and TLS-RPT.
 
 Configuration:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ANONT_ENABLED` | `true` | Enable the module and its routes |
-| `ANONT_BINARY` | `bbot` | Path or name of the BBOT engine executable |
-| `ANONT_HOME` | — | Optional BBOT home (config/secrets); exported to the engine as `BBOT_HOME` |
-| `ANONT_OUTPUT_DIR` | `./data/anont_scans` | Directory for `events.ndjson` and engine output |
+| `ANONT_OUTPUT_DIR` | `./data/anont_scans` | Directory for `events.ndjson` and scan artifacts |
 | `ANONT_TIMEOUT` | `30m` | Default per-scan timeout |
 | `ANONT_MAX_TIMEOUT` | `2h` | Upper bound for a requested timeout |
 | `ANONT_MAX_CONCURRENT` | `2` | Maximum simultaneous scans |
 | `ANONT_MAX_TARGETS` | `100` | Maximum targets per scan |
 | `ANONT_MAX_EVENTS_PER_SCAN` | `5000` | Events retained in memory per scan |
 | `ANONT_DEFAULT_PRESET` | `subdomain-enum` | Preset used when a request omits one |
-| `ANONT_NO_DEPS` | `true` | Pass `--no-deps` to the engine |
+| `ANONT_WORKERS` | `8` | Concurrent engine workers |
+| `ANONT_WORDLIST` | *(embedded)* | Filesystem path or URL for the subdomain wordlist |
+| `ANONT_HTTP_TIMEOUT` | `10s` | Per-request HTTP timeout |
+| `ANONT_DNS_TIMEOUT` | `5s` | Per-lookup DNS timeout |
+| `ANONT_DNS_NAMESERVERS` | *(system)* | Comma-separated DNS resolvers |
+| `ANONT_PORTSCAN_PORTS` | *(top 100)* | Comma-separated TCP ports for the portscan module |
+| `ANONT_CERTSPOTTER_API_KEY` | — | Optional Cert Spotter API key |
+| `ANONT_OTX_API_KEY` | — | Optional AlienVault OTX API key (enables the `otx` module) |
+| `ANONT_CHAOS_API_KEY` | — | Optional ProjectDiscovery Chaos key |
+| `ANONT_SECURITYTRAILS_API_KEY` | — | Optional SecurityTrails key |
+| `ANONT_VIRUSTOTAL_API_KEY` | — | Optional VirusTotal key |
+| `ANONT_FULLHUNT_API_KEY` | — | Optional FullHunt key |
+| `ANONT_C99_API_KEY` | — | Optional c99.nl key |
+| `ANONT_LEAKIX_API_KEY` | — | Optional LeakIX key |
+| `ANONT_BUFFEROVERRUN_API_KEY` | — | Optional BufferOverrun key |
+| `ANONT_CENSYS_API_KEY` | — | Optional Censys `key:secret` |
+| `ANONT_SHODAN_API_KEY` | — | Optional Shodan key |
+| `ANONT_OTILABS_API_KEY` | — | Optional OTI Labs RapidAPI key |
+| `ANONT_DNSDUMPSTER_API_KEY` | — | Optional DNSDumpster key |
+| `ANONT_TRICKEST_API_KEY` | — | Optional Trickest key |
+| `ANONT_BEVIGIL_API_KEY` | — | Optional BeVigil key |
+| `ANONT_SUBDOMAINRADAR_API_KEY` | — | Optional SubDomainRadar key |
+| `ANONT_GITHUB_API_KEY` | — | Optional GitHub token (raises rate limits) |
+| `ANONT_URLSCAN_URLS` | `false` | Emit `URL_UNVERIFIED` events from urlscan.io |
+| `ANONT_EMIT_RAW_DNS` | `false` | Emit `RAW_DNS_RECORD` events from BIMI/TLS-RPT lookups |
 | `ANONT_ALLOWED_PRESETS` | `subdomain-enum,web,...` | Comma-separated preset allowlist |
 | `ANONT_ALLOWED_MODULES` | *(empty)* | Comma-separated module allowlist |
 | `ANONT_ALLOWED_FLAGS` | `safe,passive,...` | Comma-separated flag allowlist |
@@ -224,7 +253,7 @@ REST API (all routes require authentication):
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/api/v1/anont/status` | Module status, binary probe, limits |
+| `GET` | `/api/v1/anont/status` | Module status, engine availability, limits |
 | `GET` | `/api/v1/anont/presets` | Allowlisted presets |
 | `GET` | `/api/v1/anont/modules` | Allowlisted modules and flags |
 | `GET` | `/api/v1/anont/stats` | Scan and event counters |

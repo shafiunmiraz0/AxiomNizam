@@ -1,5 +1,5 @@
 // Package models contains the ANONT module's domain types. The event schema
-// mirrors the JSON emitted by BBOT engine's stdout output module (bbot --json).
+// mirrors the BBOT-compatible JSON emitted by the native recon engine.
 package models
 
 import (
@@ -96,8 +96,8 @@ type ScanRequest struct {
 	Timeout     string   `json:"timeout"`
 }
 
-// Event is one BBOT event. The engine emits string data under "data" and object
-// data under "data_json".
+// Event is one BBOT-compatible event. The engine emits string data under
+// "data" and object data under "data_json".
 type Event struct {
 	Type             string         `json:"type"`
 	ID               string         `json:"id,omitempty"`
@@ -116,7 +116,7 @@ type Event struct {
 }
 
 // UnmarshalJSON tolerates both "data" shapes (string and object) emitted by
-// different BBOT versions and output modules.
+// legacy BBOT-style output and the native engine.
 func (e *Event) UnmarshalJSON(b []byte) error {
 	type alias Event
 	var aux struct {
@@ -158,7 +158,7 @@ func (e *Event) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// ParseEvent parses a single JSONL line from BBOT stdout.
+// ParseEvent parses a single JSONL event line.
 func ParseEvent(line []byte) (*Event, error) {
 	line = []byte(strings.TrimSpace(string(line)))
 	if len(line) == 0 || line[0] != '{' {

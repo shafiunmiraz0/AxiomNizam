@@ -22,8 +22,8 @@ var anontCmd = &cobra.Command{
 	Short: "Run ANONT recon / OSINT scans",
 	Long: `Manage ANONT (Axiom Nizam OSINT) attack-surface discovery scans through the AxiomNizam API.
 
-The server shells out to the BBOT engine using a strict allowlist of presets,
-modules, and flags. Scan artifacts (events.ndjson + engine output) are written
+The server runs an embedded native Go recon engine using a strict allowlist of
+presets, modules, and flags. Scan artifacts (events.ndjson) are written
 under ANONT_OUTPUT_DIR on the server.
 
 Examples:
@@ -36,7 +36,7 @@ Examples:
 var anontStatusCmd = &cobra.Command{
 	Use:     "status",
 	Aliases: []string{"health"},
-	Short:   "Show module status, limits, and binary availability",
+	Short:   "Show module status, limits, and engine availability",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return anontGetAndPrint("/status")
 	},

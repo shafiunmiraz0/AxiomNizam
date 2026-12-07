@@ -1,8 +1,9 @@
 package anont_test
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ func testConfig(t *testing.T) config.Config {
 	cfg.AllowedPresets = []string{"subdomain-enum", "web"}
 	cfg.AllowedModules = []string{"http"}
 	cfg.AllowedFlags = []string{"safe", "passive"}
+	cfg.DNSTimeout = 500 * time.Millisecond
 	return cfg
 }
 
@@ -46,7 +48,7 @@ func TestNormalizeRequestRejectsUnsafeInput(t *testing.T) {
 	}
 }
 
-func TestNormalizeRequestDefaultsAndArgs(t *testing.T) {
+func TestNormalizeRequestDefaults(t *testing.T) {
 	cfg := testConfig(t)
 	scan, err := scanner.NormalizeRequest(models.ScanRequest{
 		Targets:  []string{"example.com", "example.com", "https://app.example.com"},
@@ -64,12 +66,14 @@ func TestNormalizeRequestDefaultsAndArgs(t *testing.T) {
 	if len(scan.Presets) != 1 || scan.Presets[0] != "web" {
 		t.Fatalf("unexpected presets: %v", scan.Presets)
 	}
-
-	args := strings.Join(scanner.BuildArgs(scan, cfg, "/tmp/out"), " ")
-	for _, want := range []string{"-t example.com https://app.example.com", "-p web", "-m http", "-f safe", "--json", "--no-color", "--yes", "--no-deps", "--fast-mode"} {
-		if !strings.Contains(args, want) {
-			t.Fatalf("args missing %q: %s", want, args)
-		}
+	if scan.Status != models.StatusQueued {
+		t.Fatalf("status = %s, want queued", scan.Status)
+	}
+	if scan.Timeout != cfg.Timeout {
+		t.Fatalf("timeout = %s, want %s", scan.Timeout, cfg.Timeout)
+	}
+	if !scan.FastMode {
+		t.Fatal("fast mode flag not preserved")
 	}
 }
 
@@ -117,26 +121,32 @@ func TestParseEvent(t *testing.T) {
 	}
 }
 
-func TestRunnerEndToEndWithFakeBinary(t *testing.T) {
-	dir := t.TempDir()
-	script := filepath.Join(dir, "fake-anont.sh")
-	body := `#!/bin/sh
-echo '{"type":"DNS_NAME","data":"www.example.com","host":"www.example.com","timestamp":1.5,"tags":["in-scope"]}'
-echo '{"type":"URL","data":"https://www.example.com/","tags":["in-scope"]}'
-echo 'this is a log line, not an event'
-exit 0
-`
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatalf("write fake binary: %v", err)
-	}
+// TestNativeEngineScan exercises the full native engine path against a local
+// HTTP server: seed parsing, scope handling, module dispatch, event storage,
+// and the NDJSON artifact.
+func TestNativeEngineScan(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "nginx/1.25.3")
+		switch r.URL.Path {
+		case "/robots.txt":
+			_, _ = w.Write([]byte("User-agent: *\nDisallow: /private\n"))
+		default:
+			_, _ = w.Write([]byte(`<!doctype html><html><head><title>ANONT Test</title></head>` +
+				`<body><script src="/jquery.js"></script></body></html>`))
+		}
+	}))
+	defer server.Close()
 
+	target := strings.TrimPrefix(server.URL, "http://")
 	cfg := testConfig(t)
-	cfg.Binary = script
 
-	store := storage.NewMemoryStore(100)
+	store := storage.NewMemoryStore(1000)
 	runner := scanner.NewRunner(cfg, store)
 
-	scan, err := scanner.NormalizeRequest(models.ScanRequest{Targets: []string{"example.com"}}, cfg)
+	scan, err := scanner.NormalizeRequest(models.ScanRequest{
+		Targets: []string{target},
+		Preset:  "web",
+	}, cfg)
 	if err != nil {
 		t.Fatalf("NormalizeRequest: %v", err)
 	}
@@ -148,7 +158,7 @@ exit 0
 	}
 
 	var final *models.Scan
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		got, ok := store.Get(scan.ID)
 		if ok && got.Status.Terminal() {
@@ -163,14 +173,14 @@ exit 0
 	if final.Status != models.StatusCompleted {
 		t.Fatalf("status = %s, error = %s", final.Status, final.Error)
 	}
-	if final.EventCount != 2 {
-		t.Fatalf("event count = %d, want 2", final.EventCount)
+	if final.EventCount == 0 {
+		t.Fatal("native engine produced no events")
 	}
-	if final.EventCounts["DNS_NAME"] != 1 || final.EventCounts["URL"] != 1 {
-		t.Fatalf("unexpected counts: %v", final.EventCounts)
+	if final.EventCounts["HTTP_RESPONSE"] < 1 {
+		t.Fatalf("expected HTTP_RESPONSE events, got %v", final.EventCounts)
 	}
-	if events := store.Events(scan.ID, 10, ""); len(events) != 2 {
-		t.Fatalf("stored events = %d, want 2", len(events))
+	if final.EventCounts["URL"] < 1 {
+		t.Fatalf("expected URL events, got %v", final.EventCounts)
 	}
 	if final.EventsFile == "" {
 		t.Fatal("events file not recorded")
@@ -179,7 +189,11 @@ exit 0
 	if err != nil {
 		t.Fatalf("read events file: %v", err)
 	}
-	if lines := strings.Count(string(raw), "\n"); lines != 2 {
-		t.Fatalf("events file lines = %d, want 2", lines)
+	if lines := strings.Count(strings.TrimSpace(string(raw)), "\n") + 1; lines != final.EventCount {
+		t.Fatalf("events file lines = %d, want %d", lines, final.EventCount)
+	}
+	events := store.Events(scan.ID, 50, "")
+	if len(events) == 0 {
+		t.Fatal("no events retained in store")
 	}
 }

@@ -110,17 +110,22 @@ audit:
   # policyFile: /etc/axiomnizam/audit-policy.yaml
 
 # -- ANONT (Axiom Nizam OSINT) recon integration.
-# The BBOT engine binary must be present in the image or on PATH (see ANONT_BINARY).
+# Scans run on the embedded native Go engine; no external scanner binary is
+# required.
 anont:
   enabled: true
-  binary: bbot
   timeout: 30m
   maxTimeout: 2h
   maxConcurrent: 2
   maxTargets: 100
   maxEventsPerScan: 5000
   defaultPreset: subdomain-enum
-  noDeps: true
+  workers: 8
+  # wordlist: /data/wordlists/subdomains.txt
+  httpTimeout: 10s
+  dnsTimeout: 5s
+  # dnsNameservers: "1.1.1.1,8.8.8.8"
+  # portscanPorts: "80,443,8080,8443"
   allowedPresets: "subdomain-enum,web,spider,email-enum,cloud-enum,code-enum,tech-detect,fast,wayback,baddns"
   allowedModules: ""
   allowedFlags: "safe,passive,subdomain-enum,web,email-enum,cloud-enum,code-enum,spider,tech-detect,wayback,baddns"

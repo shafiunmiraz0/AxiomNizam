@@ -1,5 +1,5 @@
-// Package scanner validates scan requests and executes the BBOT engine as a child
-// process, streaming JSONL events back into the module store.
+// Package scanner validates scan requests and executes them with the embedded
+// native Go recon engine, streaming JSONL events back into the module store.
 package scanner
 
 import (
@@ -98,43 +98,6 @@ func ResolveTimeout(raw string, cfg config.Config) (time.Duration, error) {
 		return 0, fmt.Errorf("timeout %s exceeds maximum %s", d, cfg.MaxTimeout)
 	}
 	return d, nil
-}
-
-// BuildArgs constructs the anont CLI argument vector. The request is already
-// validated and normalized, so no request-controlled flag can appear here.
-func BuildArgs(scan *models.Scan, cfg config.Config, outputDir string) []string {
-	args := make([]string, 0, 24)
-	args = append(args, "-t")
-	args = append(args, scan.Targets...)
-
-	if len(scan.Presets) > 0 {
-		args = append(args, "-p")
-		args = append(args, scan.Presets...)
-	}
-	if len(scan.Modules) > 0 {
-		args = append(args, "-m")
-		args = append(args, scan.Modules...)
-	}
-	if len(scan.Flags) > 0 {
-		args = append(args, "-f")
-		args = append(args, scan.Flags...)
-	}
-
-	args = append(args,
-		"-n", scan.Name,
-		"-o", outputDir,
-		"-om", "json",
-		"--json",
-		"--no-color",
-		"--yes",
-	)
-	if cfg.NoDeps {
-		args = append(args, "--no-deps")
-	}
-	if scan.FastMode {
-		args = append(args, "--fast-mode")
-	}
-	return args
 }
 
 func normalizeTargets(raw []string, max int) ([]string, error) {
